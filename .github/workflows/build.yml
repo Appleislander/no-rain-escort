@@ -1,0 +1,84 @@
+name: Build No Rain Escort
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build Fabric Mixin Mod
+        run: |
+          mkdir -p build/out build/stub-classes build/stubs/com/ancientkira/mca/entity build/src/com/norainescort/mixin
+
+          cat << 'EOF' > build/out/fabric.mod.json
+          {
+            "schemaVersion": 1,
+            "id": "no-rain-escort",
+            "version": "1.0.0",
+            "name": "No Rain Escort",
+            "description": "Disables MCA Remastered villagers dragging players indoors during rain or at night.",
+            "environment": "*",
+            "mixins": [
+              "no-rain-escort.mixins.json"
+            ],
+            "depends": {
+              "fabricloader": ">=0.16.0"
+            }
+          }
+          EOF
+
+          cat << 'EOF' > build/out/no-rain-escort.mixins.json
+          {
+            "required": true,
+            "minVersion": "0.8",
+            "package": "com.norainescort.mixin",
+            "compatibilityLevel": "JAVA_21",
+            "mixins": [
+              "RainEscortMixin"
+            ],
+            "injectors": {
+              "defaultRequire": 1
+            }
+          }
+          EOF
+
+          cat << 'EOF' > build/stubs/com/ancientkira/mca/entity/VillagerEntityMCA.java
+          package com.ancientkira.mca.entity;
+          public class VillagerEntityMCA {}
+          EOF
+
+          cat << 'EOF' > build/src/com/norainescort/mixin/RainEscortMixin.java
+          package com.norainescort.mixin;
+
+          import com.ancientkira.mca.entity.VillagerEntityMCA;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+          @Mixin(targets = "com.ancientkira.mca.server.RainEscort", remap = false)
+          public abstract class RainEscortMixin {
+              @Inject(method = "tick", at = @At("HEAD"), cancellable = true, remap = false)
+              private static void norainescort$cancelTick(VillagerEntityMCA villager, CallbackInfo ci) {
+                  ci.cancel();
+              }
+          }
+          EOF
+
+          curl -fsSL -o sponge-mixin.jar "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.16.5%2Bmixin.0.8.7/sponge-mixin-0.16.5%2Bmixin.0.8.7.jar"
+          javac --release 21 -d build/stub-classes build/stubs/com/ancientkira/mca/entity/VillagerEntityMCA.java
+          javac --release 21 -cp sponge-mixin.jar:build/stub-classes -d build/out build/src/com/norainescort/mixin/RainEscortMixin.java
+          jar cf no-rain-escort-1.0.0.jar -C build/out .
+          jar tf no-rain-escort-1.0.0.jar
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: no-rain-escort-1.0.0
+          path: no-rain-escort-1.0.0.jar
